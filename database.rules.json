@@ -1,0 +1,26 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "familles": {
+      "$famille": {
+        ".read": "$famille.length == 64",
+        "meta": {
+          ".write": "!data.exists() && $famille.length == 64"
+        },
+        "membres": {
+          ".write": "root.child('familles').child($famille).child('meta').exists()",
+          "$membre": {
+            ".validate": "newData.hasChildren(['nom']) && newData.child('nom').isString() && newData.child('nom').val().length <= 40"
+          }
+        },
+        "cadeaux": {
+          ".write": "root.child('familles').child($famille).child('meta').exists()",
+          "$cadeau": {
+            ".validate": "newData.hasChildren(['titre', 'pour', 'ajoutePar']) && newData.child('titre').isString() && newData.child('titre').val().length <= 200"
+          }
+        }
+      }
+    }
+  }
+}
