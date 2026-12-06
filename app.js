@@ -268,11 +268,6 @@ function champsCadeau(c = {}) {
       <textarea name="liens" rows="3" inputmode="url" autocapitalize="off" spellcheck="false"
         placeholder="https://www.site1.fr/…&#10;https://www.site2.fr/…">${esc(liensDe(c).join("\n"))}</textarea>
     </label>
-    <div class="deux">
-      <label>Prix environ <span class="opt">(facultatif)</span>
-        <input name="prix" maxlength="30" placeholder="Ex : 30 €" value="${esc(c.prix)}">
-      </label>
-    </div>
     <label>Précisions <span class="opt">(couleur, taille…)</span>
       <textarea name="note" maxlength="300" rows="2" placeholder="Ex : en bleu ou en vert">${esc(c.note)}</textarea>
     </label>`;
@@ -283,7 +278,6 @@ function lireCadeau(form) {
     titre: form.titre.value.trim().slice(0, 120),
     liens: liensDuChamp(form.liens.value),
     lien: null, // ancien champ (un seul lien), remplacé par « liens »
-    prix: form.prix.value.trim().slice(0, 30) || null,
     note: form.note.value.trim().slice(0, 300) || null,
   };
 }
@@ -293,7 +287,7 @@ function champRapide(texteBouton) {
   const exemple = [
     "Un pull bleu, taille M",
     "Un livre de cuisine italienne",
-    "Une bougie parfumée 15 €",
+    "Une bougie parfumée",
     "https://exemple1.fr/pull",
     "https://exemple2.fr/pull",
   ].join("&#10;");
@@ -301,7 +295,7 @@ function champRapide(texteBouton) {
     <label>Écris tes idées, <u>une par ligne</u> :
       <textarea name="idees" rows="5" enterkeyhint="enter" placeholder="${exemple}"></textarea>
     </label>
-    <p class="astuce">💡 Un prix peut aller sur la même ligne. Pour donner des exemples, colle un ou plusieurs liens <b>sur les lignes juste en dessous</b> de l'idée. Pour ajouter des précisions plus tard, touche ✏️.</p>
+    <p class="astuce">💡 Pour donner des exemples, colle un ou plusieurs liens <b>sur les lignes juste en dessous</b> de l'idée. Pour ajouter des précisions plus tard, touche ✏️.</p>
     <div class="ligne">
       <button class="btn btn-leger" value="annuler" formnovalidate>Annuler</button>
       <button class="btn btn-primaire" type="submit">${texteBouton}</button>
@@ -348,19 +342,15 @@ function analyserTexte(texte) {
     if (!t) continue;
     const liens = extraireLiens(t);
     t = t.replace(RE_LIEN, " ");
-    let prix = null;
-    const mPrix = t.match(/(\d+(?:[.,]\d{1,2})?)\s?(?:€|euros?\b|eur\b)/i);
-    if (mPrix) { prix = `${mPrix[1]} €`; t = t.replace(mPrix[0], " "); }
     t = t.replace(/\(\s*\)/g, " ").replace(/\s{2,}/g, " ").replace(/^[\s\-–—:,~]+|[\s\-–—:,~(]+$/g, "").trim();
     const precedente = idees[idees.length - 1];
     if (!t && precedente && liens.length) {
       precedente.liens = [...new Set([...precedente.liens, ...liens])].slice(0, MAX_LIENS);
-      if (prix && !precedente.prix) precedente.prix = prix;
       continue;
     }
     if (!t && liens.length) t = "Idée : " + domaine(liens[0]);
     if (!t) continue;
-    idees.push({ titre: t.slice(0, 120), liens, prix, note: null });
+    idees.push({ titre: t.slice(0, 120), liens, note: null });
   }
   return idees.slice(0, 50).map((c) => ({ ...c, liens: c.liens.length ? c.liens : null }));
 }
@@ -371,7 +361,6 @@ function carteCadeau(c, actions) {
       <div class="cadeau-infos">
         <div class="cadeau-titre">${esc(c.titre)}</div>
         <div class="cadeau-meta">
-          ${c.prix ? `<span class="prix">${esc(c.prix)}</span>` : ""}
           ${liensHtml(c).join("")}
         </div>
         ${c.note ? `<div class="cadeau-note">${esc(c.note)}</div>` : ""}
@@ -452,7 +441,6 @@ const VUES = {
 
 function infosIdee(c) {
   const bouts = [];
-  if (c.prix) bouts.push(`<span class="prix">${esc(c.prix)}</span>`);
   bouts.push(...liensHtml(c));
   if (c.note) bouts.push(`<span>${esc(c.note)}</span>`);
   return bouts.length ? `<small>${bouts.join(" · ")}</small>` : "";

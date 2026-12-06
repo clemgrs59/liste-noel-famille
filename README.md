@@ -7,7 +7,7 @@ consulte celles des autres et réserve des cadeaux **sans que la personne concer
 - Un code familial protège l'accès.
 - Chacun choisit son prénom : pas de compte ni de mot de passe.
 - Sur la page d'accueil, chaque personne a sa **carte**, qu'on ouvre ou ferme d'un geste. Ma carte est en premier, avec un bouton **« ＋ Ajouter »**.
-- On ajoute ses idées **une par ligne**, toutes d'un coup. Un lien ou un prix sur la ligne est reconnu automatiquement.
+- On ajoute ses idées **une par ligne**, toutes d'un coup. Un lien sur la ligne est reconnu automatiquement.
 - Une idée peut avoir **plusieurs liens d'exemples** : on les colle sur les lignes juste en dessous de l'idée, ou plus tard avec ✏️ (un lien par ligne).
 - On **coche** l'idée de quelqu'un pour dire « je l'achète ». Elle part alors dans **« Mes achats »**, la liste de courses (barre verte en bas), avec une case « acheté ».
 - Les idées cochées sont invisibles pour la personne qui reçoit le cadeau. Pour les autres, elles apparaissent barrées, avec le prénom de l'acheteur.
