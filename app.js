@@ -264,8 +264,9 @@ function champsCadeau(c = {}) {
     <label>Le cadeau <span class="req">*</span>
       <input name="titre" maxlength="120" required placeholder="Ex : Un pull tout doux, taille M" value="${esc(c.titre)}">
     </label>
-    <label>Lien vers le site <span class="opt">(facultatif)</span>
-      <input name="lien" type="text" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://…" value="${esc(c.lien)}">
+    <label>Liens vers des exemples <span class="opt">(un par ligne, facultatif)</span>
+      <textarea name="liens" rows="3" inputmode="url" autocapitalize="off" spellcheck="false"
+        placeholder="https://www.site1.fr/…&#10;https://www.site2.fr/…">${esc(liensDe(c).join("\n"))}</textarea>
     </label>
     <div class="deux">
       <label>Prix environ <span class="opt">(facultatif)</span>
@@ -280,7 +281,8 @@ function champsCadeau(c = {}) {
 function lireCadeau(form) {
   return {
     titre: form.titre.value.trim().slice(0, 120),
-    lien: lienSur(form.lien.value) || null,
+    liens: liensDuChamp(form.liens.value),
+    lien: null, // ancien champ (un seul lien), remplacé par « liens »
     prix: form.prix.value.trim().slice(0, 30) || null,
     note: form.note.value.trim().slice(0, 300) || null,
   };
@@ -292,33 +294,75 @@ function champRapide(texteBouton) {
     "Un pull bleu, taille M",
     "Un livre de cuisine italienne",
     "Une bougie parfumée 15 €",
-    "https://… (un lien marche aussi)",
+    "https://exemple1.fr/pull",
+    "https://exemple2.fr/pull",
   ].join("&#10;");
   return `
     <label>Écris tes idées, <u>une par ligne</u> :
       <textarea name="idees" rows="5" enterkeyhint="enter" placeholder="${exemple}"></textarea>
     </label>
-    <p class="astuce">💡 Tu peux mettre un lien ou un prix sur la même ligne. Pour ajouter des précisions plus tard, touche ✏️.</p>
+    <p class="astuce">💡 Un prix peut aller sur la même ligne. Pour donner des exemples, colle un ou plusieurs liens <b>sur les lignes juste en dessous</b> de l'idée. Pour ajouter des précisions plus tard, touche ✏️.</p>
     <div class="ligne">
       <button class="btn btn-leger" value="annuler" formnovalidate>Annuler</button>
       <button class="btn btn-primaire" type="submit">${texteBouton}</button>
     </div>`;
 }
 
-// Transforme une ligne de texte en cadeau : repère le lien et le prix s'il y en a.
-function analyserLigne(ligne) {
-  let t = ligne.replace(/^\s*(?:[-*•–]|\d+[.)])\s+/, "").trim();
-  if (!t) return null;
-  let lien = null;
-  const mLien = t.match(/https?:\/\/\S+|www\.\S+/i);
-  if (mLien) { lien = lienSur(mLien[0]) || null; t = t.replace(mLien[0], " "); }
-  let prix = null;
-  const mPrix = t.match(/(\d+(?:[.,]\d{1,2})?)\s?(?:€|euros?\b|eur\b)/i);
-  if (mPrix) { prix = `${mPrix[1]} €`; t = t.replace(mPrix[0], " "); }
-  t = t.replace(/\(\s*\)/g, " ").replace(/\s{2,}/g, " ").replace(/^[\s\-–—:,~]+|[\s\-–—:,~(]+$/g, "").trim();
-  if (!t && lien) t = "Idée : " + domaine(lien);
-  if (!t) return null;
-  return { titre: t.slice(0, 120), lien, prix, note: null };
+const RE_LIEN = /https?:\/\/\S+|www\.\S+/gi;
+const MAX_LIENS = 10;
+
+// Les liens d'un cadeau (compatible avec l'ancien champ « lien » unique)
+function liensDe(c) {
+  const l = c?.liens ? Object.values(c.liens) : c?.lien ? [c.lien] : [];
+  return l.filter(Boolean);
+}
+
+function extraireLiens(texte) {
+  const l = (texte.match(RE_LIEN) || []).map(lienSur).filter(Boolean);
+  return [...new Set(l)].slice(0, MAX_LIENS);
+}
+
+// Champ « liens » de la fenêtre de modification : un lien par ligne, « https:// » facultatif
+function liensDuChamp(texte) {
+  const l = texte.split(/\s+/).filter((x) => /\.[a-z]{2,}/i.test(x)).map(lienSur).filter(Boolean);
+  const uniques = [...new Set(l)].slice(0, MAX_LIENS);
+  return uniques.length ? uniques : null;
+}
+
+// Affiche les liens : « fnac.com ↗ · amazon.fr ↗ » (numérotés si même site)
+function liensHtml(c) {
+  const vus = {};
+  return liensDe(c).map((u) => {
+    const d = domaine(u);
+    vus[d] = (vus[d] || 0) + 1;
+    return `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(d)}${vus[d] > 1 ? " " + vus[d] : ""} ↗</a>`;
+  });
+}
+
+// Transforme le texte « une idée par ligne » en cadeaux.
+// Une ligne qui ne contient que des liens est rattachée à l'idée du dessus.
+function analyserTexte(texte) {
+  const idees = [];
+  for (const brute of texte.split(/\r?\n/)) {
+    let t = brute.replace(/^\s*(?:[-*•–]|\d+[.)])\s+/, "").trim();
+    if (!t) continue;
+    const liens = extraireLiens(t);
+    t = t.replace(RE_LIEN, " ");
+    let prix = null;
+    const mPrix = t.match(/(\d+(?:[.,]\d{1,2})?)\s?(?:€|euros?\b|eur\b)/i);
+    if (mPrix) { prix = `${mPrix[1]} €`; t = t.replace(mPrix[0], " "); }
+    t = t.replace(/\(\s*\)/g, " ").replace(/\s{2,}/g, " ").replace(/^[\s\-–—:,~]+|[\s\-–—:,~(]+$/g, "").trim();
+    const precedente = idees[idees.length - 1];
+    if (!t && precedente && liens.length) {
+      precedente.liens = [...new Set([...precedente.liens, ...liens])].slice(0, MAX_LIENS);
+      if (prix && !precedente.prix) precedente.prix = prix;
+      continue;
+    }
+    if (!t && liens.length) t = "Idée : " + domaine(liens[0]);
+    if (!t) continue;
+    idees.push({ titre: t.slice(0, 120), liens, prix, note: null });
+  }
+  return idees.slice(0, 50).map((c) => ({ ...c, liens: c.liens.length ? c.liens : null }));
 }
 
 function carteCadeau(c, actions) {
@@ -328,7 +372,7 @@ function carteCadeau(c, actions) {
         <div class="cadeau-titre">${esc(c.titre)}</div>
         <div class="cadeau-meta">
           ${c.prix ? `<span class="prix">${esc(c.prix)}</span>` : ""}
-          ${c.lien ? `<a href="${esc(c.lien)}" target="_blank" rel="noopener noreferrer">${esc(domaine(c.lien))} ↗</a>` : ""}
+          ${liensHtml(c).join("")}
         </div>
         ${c.note ? `<div class="cadeau-note">${esc(c.note)}</div>` : ""}
         ${c.ajoutePar !== c.pour && c.pour !== S.moi
@@ -409,7 +453,7 @@ const VUES = {
 function infosIdee(c) {
   const bouts = [];
   if (c.prix) bouts.push(`<span class="prix">${esc(c.prix)}</span>`);
-  if (c.lien) bouts.push(`<a href="${esc(c.lien)}" target="_blank" rel="noopener noreferrer">${esc(domaine(c.lien))} ↗</a>`);
+  bouts.push(...liensHtml(c));
   if (c.note) bouts.push(`<span>${esc(c.note)}</span>`);
   return bouts.length ? `<small>${bouts.join(" · ")}</small>` : "";
 }
@@ -625,11 +669,7 @@ document.addEventListener("submit", async (e) => {
 
     if (type === "rapide") {
       if (e.submitter?.value === "annuler") return $dlg.close();
-      const idees = form.idees.value
-        .split(/\r?\n/)
-        .map(analyserLigne)
-        .filter(Boolean)
-        .slice(0, 50);
+      const idees = analyserTexte(form.idees.value);
       if (!idees.length) return form.idees.focus();
       const bouton = form.querySelector("button[type=submit]");
       bouton.disabled = true;
