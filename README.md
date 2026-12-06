@@ -6,10 +6,11 @@ consulte celles des autres et réserve des cadeaux **sans que la personne concer
 - On y accède avec un simple lien, sans rien installer.
 - Un code familial protège l'accès.
 - Chacun choisit son prénom : pas de compte ni de mot de passe.
-- Les réservations sont invisibles pour la personne qui reçoit le cadeau.
-- On ajoute ses idées **une par ligne**, toutes d'un coup ; un lien ou un prix sur la ligne est reconnu automatiquement.
+- Sur la page d'accueil, chaque personne a sa **carte**, qu'on ouvre ou ferme d'un geste. Ma carte est en premier, avec un bouton **« ＋ Ajouter »**.
+- On ajoute ses idées **une par ligne**, toutes d'un coup. Un lien ou un prix sur la ligne est reconnu automatiquement.
+- On **coche** l'idée de quelqu'un pour dire « je l'achète ». Elle part alors dans **« Mes achats »**, la liste de courses (barre verte en bas), avec une case « acheté ».
+- Les idées cochées sont invisibles pour la personne qui reçoit le cadeau. Pour les autres, elles apparaissent barrées, avec le prénom de l'acheteur.
 - On peut proposer des **idées secrètes** pour quelqu'un d'autre : elles restent invisibles pour lui.
-- La page « Ce que j'offre » sert de liste de courses, avec une case « acheté ».
 - Tout se met à jour en direct sur tous les téléphones.
 
 ---

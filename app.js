@@ -120,8 +120,6 @@ const tousCadeaux = () =>
 
 // Ma liste : seulement ce que j'ai ajouté moi-même (les idées secrètes des autres restent cachées)
 const maListe = () => tousCadeaux().filter((c) => c.pour === S.moi && c.ajoutePar === S.moi && !c.supprime);
-// La liste de quelqu'un d'autre : tout (idées secrètes comprises), sauf les cadeaux retirés
-const listeDe = (p) => tousCadeaux().filter((c) => c.pour === p && (!c.supprime || c.reservePar === S.moi));
 const mesReservations = () => tousCadeaux().filter((c) => c.reservePar === S.moi && c.pour !== S.moi);
 const autresMembres = () =>
   Object.entries(S.membres)
@@ -178,12 +176,8 @@ window.addEventListener("hashchange", () => { if (S.famille && S.charge) router(
 function router() {
   const h = location.hash.slice(1);
   if (!S.moi || !S.membres[S.moi]) S.vue = "qui";
-  else if (h === "/ma-liste") S.vue = "maListe";
-  else if (h === "/a-offrir") S.vue = "aOffrir";
-  else if (h.startsWith("/p/")) {
-    S.personne = h.slice(3);
-    S.vue = S.personne === S.moi ? "maListe" : S.membres[S.personne] ? "personne" : "accueil";
-  } else S.vue = "accueil";
+  else if (h === "/achats" || h === "/a-offrir") S.vue = "achats";
+  else S.vue = "accueil";
   rendre();
   window.scrollTo(0, 0);
 }
@@ -195,7 +189,6 @@ function rendre() {
 }
 
 function rafraichir() {
-  if (S.vue === "personne" && !S.membres[S.personne]) return router();
   const d = document.getElementById("dyn");
   if (!d) return rendre();
   d.innerHTML = VUES[S.vue].corps();
@@ -306,7 +299,10 @@ function champRapide(texteBouton) {
       <textarea name="idees" rows="5" enterkeyhint="enter" placeholder="${exemple}"></textarea>
     </label>
     <p class="astuce">💡 Tu peux mettre un lien ou un prix sur la même ligne. Pour ajouter des précisions plus tard, touche ✏️.</p>
-    <button class="btn btn-primaire" type="submit">${texteBouton}</button>`;
+    <div class="ligne">
+      <button class="btn btn-leger" value="annuler" formnovalidate>Annuler</button>
+      <button class="btn btn-primaire" type="submit">${texteBouton}</button>
+    </div>`;
 }
 
 // Transforme une ligne de texte en cadeau : repère le lien et le prix s'il y en a.
@@ -327,7 +323,7 @@ function analyserLigne(ligne) {
 
 function carteCadeau(c, actions) {
   return `
-    <li class="cadeau ${c.reservePar && c.pour !== S.moi ? "reserve" : ""} ${c.supprime ? "retire" : ""}">
+    <li class="cadeau ${c.achete ? "fait" : ""} ${c.supprime ? "retire" : ""}">
       <div class="cadeau-infos">
         <div class="cadeau-titre">${esc(c.titre)}</div>
         <div class="cadeau-meta">
@@ -344,6 +340,10 @@ function carteCadeau(c, actions) {
 }
 
 /* ───────────── Les vues ───────────── */
+
+const LS_OUVERTS = "noel.ouverts";
+S.ouverts = new Set(JSON.parse(localStorage.getItem(LS_OUVERTS) || "[]"));
+const sauverOuverts = () => localStorage.setItem(LS_OUVERTS, JSON.stringify([...S.ouverts]));
 
 const VUES = {
   /* Qui es-tu ? */
@@ -370,119 +370,139 @@ const VUES = {
       <p class="petit"><button class="lien-btn" data-action="quitter">Changer de code familial</button></p>`,
   },
 
-  /* Accueil */
+  /* Accueil : une carte par personne */
   accueil: {
     corps: () => {
-      const mien = maListe().length;
-      const resa = mesReservations().filter((c) => !c.supprime);
-      const achetes = resa.filter((c) => c.achete).length;
       const autres = autresMembres();
       return `
-        <h1>Bonjour ${esc(prenom(S.moi))} ${esc(S.membres[S.moi]?.emoji || "")}</h1>
-        <div class="tuiles">
-          <a href="#/ma-liste" class="tuile tuile-rouge"><span class="t-emoji">📝</span><b>Ma liste</b><small>${mien ? pluriel(mien, "idée", "idées") : "À remplir !"}</small></a>
-          <a href="#/a-offrir" class="tuile tuile-verte"><span class="t-emoji">🛍️</span><b>Ce que j'offre</b><small>${resa.length ? `${achetes}/${resa.length} acheté${achetes > 1 ? "s" : ""}` : "Rien pour l'instant"}</small></a>
-        </div>
-        <h2>Les listes de la famille</h2>
+        ${carteMoi()}
         ${autres.length
-          ? `<div class="personnes">${autres
-              .map((p) => {
-                const l = listeDe(p.id).filter((c) => !c.supprime);
-                const dispo = l.filter((c) => !c.reservePar).length;
-                return `<a href="#/p/${esc(p.id)}" class="personne">
-                  <span class="p-emoji">${esc(p.emoji || "🎁")}</span>
-                  <span class="p-nom">${esc(p.nom)}</span>
-                  <small>${l.length ? `${pluriel(l.length, "idée", "idées")} · ${dispo} dispo` : "Liste vide pour l'instant"}</small>
-                </a>`;
-              })
-              .join("")}</div>`
+          ? autres.map(carteAutre).join("")
           : `<p class="vide">Personne d'autre pour l'instant… Envoie le lien et le code à la famille !</p>`}
-        <p class="centre"><button class="btn btn-leger" data-action="partager">📤 Partager le lien</button></p>`;
+        <p class="centre"><button class="btn btn-leger btn-petit" data-action="partager">📤 Partager le lien</button></p>
+        ${barreAchats()}`;
     },
   },
 
-  /* Ma liste */
-  maListe: {
-    haut: () => `${retour}
-      <h1>Ma liste 📝</h1>
-      <p class="hint">Ajoute tes idées de cadeaux. Tu ne verras jamais qui les réserve : la surprise reste entière 🤫</p>
-      <form class="card" data-form="rapide" data-pour="${esc(S.moi)}" autocomplete="off">
-        <h2>Ajouter des idées</h2>
-        ${champRapide("➕ Ajouter à ma liste")}
-      </form>`,
-    corps: () => {
-      const l = maListe();
-      if (!l.length) return `<p class="vide">Ta liste est vide. Ajoute ta première idée ci-dessus ✨</p>`;
-      return `<h2>${pluriel(l.length, "idée", "idées")} sur ma liste</h2><ul class="cadeaux">${l
-        .map((c) => carteCadeau(c, `
-          <button class="btn btn-petit btn-leger" data-action="modifier" data-id="${esc(c.id)}">✏️ Modifier</button>
-          <button class="btn btn-petit btn-leger" data-action="supprimer" data-id="${esc(c.id)}">🗑️</button>`))
-        .join("")}</ul>`;
-    },
-  },
-
-  /* Liste de quelqu'un d'autre */
-  personne: {
-    haut: () => `${retour}
-      <h1>Liste de ${esc(avecEmoji(S.personne))}</h1>
-      <p class="hint">Touche « Je l'offre » pour réserver un cadeau. ${esc(prenom(S.personne))} ne saura pas qu'il est réservé.</p>`,
-    corps: () => {
-      const l = listeDe(S.personne);
-      if (!l.length) return `<p class="vide">${esc(prenom(S.personne))} n'a encore rien ajouté. Tu peux proposer une idée secrète ci-dessous 💡</p>`;
-      return `<ul class="cadeaux">${l.map((c) => carteCadeau(c, actionsPersonne(c))).join("")}</ul>`;
-    },
-    bas: () => `
-      <details class="card secret-form">
-        <summary>💡 Proposer une idée secrète pour ${esc(prenom(S.personne))}</summary>
-        <p class="hint">Les autres la verront et pourront la réserver, mais pas ${esc(prenom(S.personne))}.</p>
-        <form data-form="rapide" data-pour="${esc(S.personne)}" autocomplete="off">
-          ${champRapide("Ajouter les idées")}
-        </form>
-      </details>`,
-  },
-
-  /* Ce que j'offre */
-  aOffrir: {
-    haut: () => `${retour}<h1>Ce que j'offre 🛍️</h1>
-      <p class="hint">Ta liste de courses : les cadeaux que tu as réservés.</p>`,
+  /* Mes achats */
+  achats: {
+    haut: () => `${retour}<h1>Mes achats 🛍️</h1>
+      <p class="hint">Ta liste de courses : tout ce que tu as coché dans les listes des autres.</p>`,
     corps: () => {
       const l = mesReservations();
-      if (!l.length) return `<p class="vide">Tu n'as encore rien réservé. Va voir les listes de la famille !</p><p class="centre"><a href="#/" class="btn btn-primaire">Voir les listes</a></p>`;
+      if (!l.length) return `<p class="vide">Tu n'as encore rien coché. Ouvre la liste de quelqu'un et coche ce que tu veux offrir !</p><p class="centre"><a href="#/" class="btn btn-primaire">Voir les listes</a></p>`;
       const parPersonne = {};
       l.forEach((c) => (parPersonne[c.pour] ||= []).push(c));
-      return Object.entries(parPersonne)
+      const total = l.filter((c) => !c.supprime).length;
+      const achetes = l.filter((c) => !c.supprime && c.achete).length;
+      return `<p class="progres">${achetes}/${total} acheté${achetes > 1 ? "s" : ""}</p>` + Object.entries(parPersonne)
         .map(([p, cs]) => `<h2>Pour ${esc(avecEmoji(p))}</h2><ul class="cadeaux">${cs
           .map((c) => carteCadeau(c, c.supprime ? actionsRetire(c) : `
             <button class="btn btn-petit ${c.achete ? "btn-vert" : "btn-leger"}" data-action="achete" data-id="${esc(c.id)}">${c.achete ? "✅ Acheté" : "⬜ Pas encore acheté"}</button>
-            <button class="btn btn-petit btn-leger" data-action="annuler" data-id="${esc(c.id)}">Annuler</button>`))
+            <button class="btn btn-petit btn-leger" data-action="annuler" data-id="${esc(c.id)}">Retirer</button>`))
           .join("")}</ul>`)
         .join("");
     },
   },
 };
 
+function infosIdee(c) {
+  const bouts = [];
+  if (c.prix) bouts.push(`<span class="prix">${esc(c.prix)}</span>`);
+  if (c.lien) bouts.push(`<a href="${esc(c.lien)}" target="_blank" rel="noopener noreferrer">${esc(domaine(c.lien))} ↗</a>`);
+  if (c.note) bouts.push(`<span>${esc(c.note)}</span>`);
+  return bouts.length ? `<small>${bouts.join(" · ")}</small>` : "";
+}
+
+function carteMoi() {
+  const l = maListe();
+  const ouvert = S.ouverts.has(S.moi) && l.length > 0;
+  return `
+    <section class="carte-p carte-moi ${ouvert ? "ouverte" : ""}">
+      <div class="tete" ${l.length ? `data-action="basculer" data-id="${esc(S.moi)}"` : ""}>
+        <span class="p-emoji">${esc(S.membres[S.moi]?.emoji || "🎁")}</span>
+        <div class="p-txt"><b>Ma liste</b><small>${l.length ? pluriel(l.length, "idée", "idées") : "Vide pour l'instant"}</small></div>
+        <button class="btn-ajout" data-action="ajouter" data-pour="${esc(S.moi)}">＋ Ajouter</button>
+        ${l.length ? `<span class="fleche">▸</span>` : ""}
+      </div>
+      ${ouvert ? `<div class="corps">
+        ${l.map((c) => `
+          <div class="idee">
+            <div class="t"><span class="titre">${esc(c.titre)}</span>${infosIdee(c)}</div>
+            <button class="mini" data-action="modifier" data-id="${esc(c.id)}" aria-label="Modifier">✏️</button>
+            <button class="mini" data-action="supprimer" data-id="${esc(c.id)}" aria-label="Supprimer">🗑️</button>
+          </div>`).join("")}
+        <p class="note-surprise">🤫 Tu ne verras jamais qui t'offre quoi.</p>
+      </div>` : ""}
+    </section>`;
+}
+
+function carteAutre(p) {
+  const l = tousCadeaux().filter((c) => c.pour === p.id && !c.supprime);
+  const libres = l.filter((c) => !c.reservePar).length;
+  const ouvert = S.ouverts.has(p.id);
+  return `
+    <section class="carte-p ${ouvert ? "ouverte" : ""}">
+      <div class="tete" data-action="basculer" data-id="${esc(p.id)}">
+        <span class="p-emoji">${esc(p.emoji || "🎁")}</span>
+        <div class="p-txt"><b>${esc(p.nom)}</b><small>${l.length
+          ? `${pluriel(l.length, "idée", "idées")} · ${libres} libre${libres > 1 ? "s" : ""}`
+          : "Pas encore d'idée"}</small></div>
+        <span class="fleche">▸</span>
+      </div>
+      ${ouvert ? `<div class="corps">
+        ${l.map(ideeAutre).join("") || `<p class="note-surprise">${esc(p.nom)} n'a encore rien ajouté.</p>`}
+        <button class="lien-btn secret-btn" data-action="ajouter" data-pour="${esc(p.id)}">💡 Proposer une idée secrète pour ${esc(p.nom)}</button>
+      </div>` : ""}
+    </section>`;
+}
+
+function ideeAutre(c) {
+  const aMoi = c.reservePar === S.moi;
+  const prise = c.reservePar && !aMoi;
+  const auteur = c.ajoutePar === S.moi && c.ajoutePar !== c.pour;
+  const secret = c.ajoutePar !== c.pour
+    ? `<span class="secret">💡 idée de ${esc(auteur ? "toi" : prenom(c.ajoutePar))}, ${esc(prenom(c.pour))} ne la voit pas</span>` : "";
+  return `
+    <div class="idee ${aMoi ? "a-moi" : ""} ${prise ? "prise" : ""}"
+      ${prise ? "" : `data-action="cocher" data-id="${esc(c.id)}" role="checkbox" tabindex="0" aria-checked="${aMoi}"`}>
+      <span class="case">${aMoi ? "✓" : ""}</span>
+      <div class="t"><span class="titre">${esc(c.titre)}</span>${infosIdee(c)}${secret}</div>
+      ${aMoi ? `<span class="tag v">Toi</span>` : prise ? `<span class="tag g">${esc(prenom(c.reservePar))}</span>` : ""}
+      ${auteur ? `<button class="mini" data-action="modifier" data-id="${esc(c.id)}" aria-label="Modifier">✏️</button>
+                  <button class="mini" data-action="supprimer" data-id="${esc(c.id)}" aria-label="Supprimer">🗑️</button>` : ""}
+    </div>`;
+}
+
+function barreAchats() {
+  const l = mesReservations();
+  const n = l.filter((c) => !c.supprime).length;
+  const alerte = l.some((c) => c.supprime) ? " ⚠️" : "";
+  return `<a href="#/achats" class="barre-achats">
+    <span>🛍️ Mes achats · ${n ? pluriel(n, "cadeau", "cadeaux") : "aucun pour l'instant"}${alerte}</span><span>→</span></a>`;
+}
+
 function actionsRetire(c) {
   return `<div class="statut alerte">⚠️ ${esc(prenom(c.pour))} a retiré ce cadeau de sa liste</div>
     <button class="btn btn-petit btn-leger" data-action="effacer" data-id="${esc(c.id)}">OK, l'enlever</button>`;
 }
 
-function actionsPersonne(c) {
-  if (c.supprime) return actionsRetire(c);
-  const auteur = c.ajoutePar === S.moi && c.ajoutePar !== c.pour;
-  const gestion = auteur
-    ? `<button class="btn btn-petit btn-leger" data-action="modifier" data-id="${esc(c.id)}">✏️</button>
-       <button class="btn btn-petit btn-leger" data-action="supprimer" data-id="${esc(c.id)}">🗑️</button>`
-    : "";
-  if (!c.reservePar) return `<button class="btn btn-primaire btn-petit" data-action="reserver" data-id="${esc(c.id)}">🎁 Je l'offre !</button>${gestion}`;
-  if (c.reservePar === S.moi)
-    return `<div class="statut moi-statut">✅ Tu l'offres</div>
-      <button class="btn btn-petit btn-leger" data-action="annuler" data-id="${esc(c.id)}">Annuler</button>${gestion}`;
-  return `<div class="statut">🔒 Réservé par ${esc(prenom(c.reservePar))}</div>${gestion}`;
+function ouvrirAjout(pour) {
+  const moi = pour === S.moi;
+  $dlg.innerHTML = `
+    <form data-form="rapide" data-pour="${esc(pour)}" autocomplete="off">
+      <h2>${moi ? "Ajouter mes idées 🎁" : `💡 Idée secrète pour ${esc(prenom(pour))}`}</h2>
+      ${moi ? "" : `<p class="hint">Les autres la verront et pourront l'offrir, mais pas ${esc(prenom(pour))}.</p>`}
+      ${champRapide(moi ? "Ajouter à ma liste" : "Ajouter")}
+    </form>`;
+  $dlg.showModal();
+  $dlg.querySelector("textarea").focus();
 }
 
 /* ───────────── Actions (clics) ───────────── */
 
 document.addEventListener("click", async (e) => {
+  if (e.target.closest("a")) return; // un lien s'ouvre sans cocher l'idée
   const b = e.target.closest("[data-action]");
   if (!b) return;
   const id = b.dataset.id;
@@ -508,6 +528,24 @@ document.addEventListener("click", async (e) => {
         S.famille = S.moi = null;
         ecranCode();
         break;
+      case "basculer":
+        S.ouverts.has(id) ? S.ouverts.delete(id) : S.ouverts.add(id);
+        sauverOuverts();
+        rafraichir();
+        break;
+      case "ajouter":
+        ouvrirAjout(b.dataset.pour);
+        break;
+      case "cocher":
+        if (!c) return;
+        if (c.reservePar === S.moi) {
+          await api.modifierCadeau(S.famille, id, { reservePar: null, achete: null });
+          toast("Retiré de tes achats");
+        } else {
+          const ok = await api.reserver(S.famille, id, S.moi);
+          toast(ok ? "Ajouté à tes achats 🛍️" : "Oups, quelqu'un vient de le prendre !");
+        }
+        break;
       case "reserver": {
         b.disabled = true;
         const ok = await api.reserver(S.famille, id, S.moi);
@@ -515,9 +553,9 @@ document.addEventListener("click", async (e) => {
         break;
       }
       case "annuler":
-        if (!confirm(`Ne plus offrir « ${c?.titre} » ?`)) return;
+        if (!confirm(`Retirer « ${c?.titre} » de tes achats ?`)) return;
         await api.modifierCadeau(S.famille, id, { reservePar: null, achete: null });
-        toast("Réservation annulée");
+        toast("Retiré de tes achats");
         break;
       case "achete":
         await api.modifierCadeau(S.famille, id, { achete: c?.achete ? null : true });
@@ -554,6 +592,13 @@ document.addEventListener("click", async (e) => {
   }
 });
 
+document.addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches?.('[role="checkbox"][data-action]')) {
+    e.preventDefault();
+    e.target.click();
+  }
+});
+
 /* ───────────── Formulaires ───────────── */
 
 document.addEventListener("submit", async (e) => {
@@ -579,6 +624,7 @@ document.addEventListener("submit", async (e) => {
     }
 
     if (type === "rapide") {
+      if (e.submitter?.value === "annuler") return $dlg.close();
       const idees = form.idees.value
         .split(/\r?\n/)
         .map(analyserLigne)
@@ -593,6 +639,8 @@ document.addEventListener("submit", async (e) => {
       );
       form.reset();
       bouton.disabled = false;
+      if ($dlg.open) $dlg.close();
+      if (form.dataset.pour === S.moi || S.membres[form.dataset.pour]) { S.ouverts.add(form.dataset.pour); sauverOuverts(); rafraichir(); }
       toast(idees.length > 1 ? `${idees.length} idées ajoutées ✨` : "Ajouté ✨");
       return;
     }
