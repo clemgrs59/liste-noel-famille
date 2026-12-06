@@ -116,6 +116,7 @@ input[type="text"], input:not([type]), input[type="url"], textarea {
 }
 input:focus, textarea:focus { border-color: var(--rouge); box-shadow: 0 0 0 3px rgba(179, 32, 42, 0.15); }
 textarea { resize: vertical; }
+input, textarea { font-weight: 400; }
 
 .emojis { border: 0; padding: 0; margin: 0 0 16px; display: flex; flex-wrap: wrap; gap: 6px; }
 .emojis legend { font-weight: 600; margin-bottom: 6px; }
@@ -285,3 +286,7 @@ dialog::backdrop { background: rgba(40, 20, 10, 0.45); }
 @media (max-width: 380px) {
   .tuiles { grid-template-columns: 1fr; }
 }
+
+/* ── Ajout rapide ── */
+textarea[name="idees"] { min-height: 140px; line-height: 1.6; }
+.astuce { margin: -4px 0 14px; font-size: 0.88rem; color: var(--doux); }

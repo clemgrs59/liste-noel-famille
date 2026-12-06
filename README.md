@@ -7,6 +7,7 @@ consulte celles des autres et réserve des cadeaux **sans que la personne concer
 - Un code familial protège l'accès.
 - Chacun choisit son prénom : pas de compte ni de mot de passe.
 - Les réservations sont invisibles pour la personne qui reçoit le cadeau.
+- On ajoute ses idées **une par ligne**, toutes d'un coup ; un lien ou un prix sur la ligne est reconnu automatiquement.
 - On peut proposer des **idées secrètes** pour quelqu'un d'autre : elles restent invisibles pour lui.
 - La page « Ce que j'offre » sert de liste de courses, avec une case « acheté ».
 - Tout se met à jour en direct sur tous les téléphones.

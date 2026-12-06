@@ -293,6 +293,38 @@ function lireCadeau(form) {
   };
 }
 
+// Champ « une idée par ligne »
+function champRapide(texteBouton) {
+  const exemple = [
+    "Un pull bleu, taille M",
+    "Un livre de cuisine italienne",
+    "Une bougie parfumée 15 €",
+    "https://… (un lien marche aussi)",
+  ].join("&#10;");
+  return `
+    <label>Écris tes idées, <u>une par ligne</u> :
+      <textarea name="idees" rows="5" enterkeyhint="enter" placeholder="${exemple}"></textarea>
+    </label>
+    <p class="astuce">💡 Tu peux mettre un lien ou un prix sur la même ligne. Pour ajouter des précisions plus tard, touche ✏️.</p>
+    <button class="btn btn-primaire" type="submit">${texteBouton}</button>`;
+}
+
+// Transforme une ligne de texte en cadeau : repère le lien et le prix s'il y en a.
+function analyserLigne(ligne) {
+  let t = ligne.replace(/^\s*(?:[-*•–]|\d+[.)])\s+/, "").trim();
+  if (!t) return null;
+  let lien = null;
+  const mLien = t.match(/https?:\/\/\S+|www\.\S+/i);
+  if (mLien) { lien = lienSur(mLien[0]) || null; t = t.replace(mLien[0], " "); }
+  let prix = null;
+  const mPrix = t.match(/(\d+(?:[.,]\d{1,2})?)\s?(?:€|euros?\b|eur\b)/i);
+  if (mPrix) { prix = `${mPrix[1]} €`; t = t.replace(mPrix[0], " "); }
+  t = t.replace(/\(\s*\)/g, " ").replace(/\s{2,}/g, " ").replace(/^[\s\-–—:,~]+|[\s\-–—:,~(]+$/g, "").trim();
+  if (!t && lien) t = "Idée : " + domaine(lien);
+  if (!t) return null;
+  return { titre: t.slice(0, 120), lien, prix, note: null };
+}
+
 function carteCadeau(c, actions) {
   return `
     <li class="cadeau ${c.reservePar && c.pour !== S.moi ? "reserve" : ""} ${c.supprime ? "retire" : ""}">
@@ -374,10 +406,9 @@ const VUES = {
     haut: () => `${retour}
       <h1>Ma liste 📝</h1>
       <p class="hint">Ajoute tes idées de cadeaux. Tu ne verras jamais qui les réserve : la surprise reste entière 🤫</p>
-      <form class="card" data-form="cadeau" data-pour="${esc(S.moi)}" autocomplete="off">
-        <h2>Ajouter une idée</h2>
-        ${champsCadeau()}
-        <button class="btn btn-primaire" type="submit">➕ Ajouter à ma liste</button>
+      <form class="card" data-form="rapide" data-pour="${esc(S.moi)}" autocomplete="off">
+        <h2>Ajouter des idées</h2>
+        ${champRapide("➕ Ajouter à ma liste")}
       </form>`,
     corps: () => {
       const l = maListe();
@@ -404,9 +435,8 @@ const VUES = {
       <details class="card secret-form">
         <summary>💡 Proposer une idée secrète pour ${esc(prenom(S.personne))}</summary>
         <p class="hint">Les autres la verront et pourront la réserver, mais pas ${esc(prenom(S.personne))}.</p>
-        <form data-form="cadeau" data-pour="${esc(S.personne)}" autocomplete="off">
-          ${champsCadeau()}
-          <button class="btn btn-primaire" type="submit">Ajouter l'idée</button>
+        <form data-form="rapide" data-pour="${esc(S.personne)}" autocomplete="off">
+          ${champRapide("Ajouter les idées")}
         </form>
       </details>`,
   },
@@ -548,14 +578,22 @@ document.addEventListener("submit", async (e) => {
       return;
     }
 
-    if (type === "cadeau") {
-      const c = lireCadeau(form);
-      if (!c.titre) return;
-      form.querySelector("button[type=submit]").disabled = true;
-      await api.ajouterCadeau(S.famille, { ...c, pour: form.dataset.pour, ajoutePar: S.moi, cree: Date.now() });
+    if (type === "rapide") {
+      const idees = form.idees.value
+        .split(/\r?\n/)
+        .map(analyserLigne)
+        .filter(Boolean)
+        .slice(0, 50);
+      if (!idees.length) return form.idees.focus();
+      const bouton = form.querySelector("button[type=submit]");
+      bouton.disabled = true;
+      const maintenant = Date.now();
+      await Promise.all(
+        idees.map((c, i) => api.ajouterCadeau(S.famille, { ...c, pour: form.dataset.pour, ajoutePar: S.moi, cree: maintenant + i }))
+      );
       form.reset();
-      form.querySelector("button[type=submit]").disabled = false;
-      toast("Ajouté ✨");
+      bouton.disabled = false;
+      toast(idees.length > 1 ? `${idees.length} idées ajoutées ✨` : "Ajouté ✨");
       return;
     }
 
