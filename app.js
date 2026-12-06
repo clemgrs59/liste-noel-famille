@@ -264,19 +264,20 @@ function champsCadeau(c = {}) {
     <label>Le cadeau <span class="req">*</span>
       <input name="titre" maxlength="120" required placeholder="Ex : Un pull tout doux, taille M" value="${esc(c.titre)}">
     </label>
-    <label>Liens vers des exemples <span class="opt">(un par ligne, facultatif)</span>
-      <textarea name="liens" rows="3" inputmode="url" autocapitalize="off" spellcheck="false"
-        placeholder="https://www.site1.fr/…&#10;https://www.site2.fr/…">${esc(liensDe(c).join("\n"))}</textarea>
-    </label>
+    <div class="champ-liens">
+      <div class="lab">Exemples <span class="opt">(liens vers des sites, facultatif)</span></div>
+      <div class="liens-liste">${liensDe(c).map(rangLien).join("")}</div>
+      <button type="button" class="plus-lien" data-action="ajouter-lien"><b>＋</b>Ajouter un lien</button>
+    </div>
     <label>Précisions <span class="opt">(couleur, taille…)</span>
-      <textarea name="note" maxlength="300" rows="2" placeholder="Ex : en bleu ou en vert">${esc(c.note)}</textarea>
+      <textarea name="note" maxlength="300" rows="2" placeholder="Ex : taille M, en bleu ou en vert">${esc(c.note)}</textarea>
     </label>`;
 }
 
 function lireCadeau(form) {
   return {
     titre: form.titre.value.trim().slice(0, 120),
-    liens: liensDuChamp(form.liens.value),
+    liens: liensDuChamp([...form.querySelectorAll('input[name="lien"]')].map((i) => i.value).join(" ")),
     lien: null, // ancien champ (un seul lien), remplacé par « liens »
     note: form.note.value.trim().slice(0, 300) || null,
   };
@@ -288,14 +289,12 @@ function champRapide(texteBouton) {
     "Un pull bleu, taille M",
     "Un livre de cuisine italienne",
     "Une bougie parfumée",
-    "https://exemple1.fr/pull",
-    "https://exemple2.fr/pull",
   ].join("&#10;");
   return `
     <label>Écris tes idées, <u>une par ligne</u> :
       <textarea name="idees" rows="5" enterkeyhint="enter" placeholder="${exemple}"></textarea>
     </label>
-    <p class="astuce">💡 Pour donner des exemples, colle un ou plusieurs liens <b>sur les lignes juste en dessous</b> de l'idée. Pour ajouter des précisions plus tard, touche ✏️.</p>
+    <p class="astuce">💡 Ensuite, touche ✏️ sur une idée pour ajouter des liens d'exemples ou des précisions.</p>
     <div class="ligne">
       <button class="btn btn-leger" value="annuler" formnovalidate>Annuler</button>
       <button class="btn btn-primaire" type="submit">${texteBouton}</button>
@@ -321,6 +320,15 @@ function liensDuChamp(texte) {
   const l = texte.split(/\s+/).filter((x) => /\.[a-z]{2,}/i.test(x)).map(lienSur).filter(Boolean);
   const uniques = [...new Set(l)].slice(0, MAX_LIENS);
   return uniques.length ? uniques : null;
+}
+
+function rangLien(u = "") {
+  return `
+    <div class="rang-lien">
+      <input name="lien" type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false"
+        placeholder="Colle un lien ici…" value="${esc(u)}" aria-label="Lien">
+      <button type="button" class="x" data-action="retirer-lien" aria-label="Enlever ce lien">✕</button>
+    </div>`;
 }
 
 // Affiche les liens : « fnac.com ↗ · amazon.fr ↗ » (numérotés si même site)
@@ -559,6 +567,16 @@ document.addEventListener("click", async (e) => {
         desabonner?.();
         S.famille = S.moi = null;
         ecranCode();
+        break;
+      case "ajouter-lien": {
+        const liste = b.closest("form").querySelector(".liens-liste");
+        if (liste.querySelectorAll("input").length >= MAX_LIENS) return toast(`${MAX_LIENS} liens maximum`);
+        liste.insertAdjacentHTML("beforeend", rangLien());
+        liste.lastElementChild.querySelector("input").focus();
+        break;
+      }
+      case "retirer-lien":
+        b.closest(".rang-lien").remove();
         break;
       case "basculer":
         S.ouverts.has(id) ? S.ouverts.delete(id) : S.ouverts.add(id);

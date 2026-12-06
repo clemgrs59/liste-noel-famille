@@ -405,3 +405,45 @@ textarea[name="idees"] { min-height: 140px; line-height: 1.6; }
 .toast { white-space: nowrap; font-size: 0.95rem; }
 .cadeau.fait { border-left-color: #c9bdb1; }
 .cadeau.fait .cadeau-titre { text-decoration: line-through; color: var(--doux); }
+
+/* ── Liens d'exemples dans la fenêtre de modification ── */
+.champ-liens { margin-bottom: 12px; }
+.lab { font-weight: 600; margin-bottom: 6px; }
+.liens-liste { display: grid; gap: 8px; }
+.rang-lien { display: flex; gap: 8px; align-items: center; }
+.rang-lien input { flex: 1; min-width: 0; margin-top: 0; }
+.x {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: #f3ebe2;
+  color: var(--doux);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.plus-lien {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 6px 2px;
+  border: 0;
+  background: none;
+  color: var(--rouge);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.plus-lien b {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--rouge);
+  color: #fff;
+  font-size: 1.1rem;
+}
