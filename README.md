@@ -65,6 +65,18 @@ L'application apparaît alors avec sa propre icône 🎄.
 
 ---
 
+## Plusieurs familles
+
+La même application peut servir à plusieurs familles, chacune avec **son nom, son code et ses listes**,
+complètement séparées. Exemple : « Liste de Noël Moser-Blaimont ».
+
+- **Créer une nouvelle famille** : ouvrez https://clemgrs59.github.io/liste-noel-famille/#creer,
+  donnez un nom et choisissez un nouveau code.
+- **Partager** : envoyez à cette famille le lien habituel, avec **son** code.
+  Elle ne voit que son nom et ses listes.
+- **Faire partie de plusieurs familles** : bouton « 👨‍👩‍👧 Changer de famille » en bas de l'accueil.
+  L'appareil retient chaque famille rejointe et le prénom choisi dans chacune.
+
 ## Comment ça marche
 
 | Partie | Rôle |

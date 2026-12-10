@@ -447,3 +447,28 @@ textarea[name="idees"] { min-height: 140px; line-height: 1.6; }
   color: #fff;
   font-size: 1.1rem;
 }
+
+/* ── Plusieurs familles ── */
+.logo { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; }
+.logo span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar .moi { flex: none; }
+.actions-bas { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.familles { display: grid; gap: 10px; }
+.familles h2 { margin: 0 0 4px; }
+.famille {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 2px solid var(--bord);
+  border-radius: 14px;
+  background: #fffdf9;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.famille span { flex: 1; }
+.famille small { font-weight: 600; color: var(--vert); }
+.famille.actuelle { border-color: var(--vert); background: var(--vert-clair); }
