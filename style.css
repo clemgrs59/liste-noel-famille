@@ -472,3 +472,20 @@ textarea[name="idees"] { min-height: 140px; line-height: 1.6; }
 .famille span { flex: 1; }
 .famille small { font-weight: 600; color: var(--vert); }
 .famille.actuelle { border-color: var(--vert); background: var(--vert-clair); }
+
+/* ── Choix de la famille et code personnel ── */
+.accueil-familles { text-align: center; margin-top: 24px; }
+.accueil-familles .familles { text-align: left; margin-top: 16px; }
+.pin-form { text-align: center; }
+.pin-form .grand-emoji { font-size: 3rem; }
+.pin-form h2 { margin: 4px 0; }
+.pin-input {
+  text-align: center;
+  font-size: 1.8rem !important;
+  letter-spacing: 0.5em;
+  font-weight: 700 !important;
+  max-width: 220px;
+  margin: 8px auto !important;
+}
+.pin-form .ligne { justify-content: center; margin-top: 8px; }
+.nommer input { margin-bottom: 12px; }

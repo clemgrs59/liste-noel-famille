@@ -62,11 +62,14 @@ function toast(msg) {
   toastTimer = setTimeout(() => $toast.classList.remove("show"), 2600);
 }
 
-async function empreinte(code) {
-  const data = new TextEncoder().encode("liste-noel-famille|" + code.trim().toLowerCase());
+// Empreinte du code personnel (le code lui-même n'est jamais enregistré)
+async function empreintePin(f, membre, pin) {
+  const data = new TextEncoder().encode(`liste-noel-pin|${f}|${membre}|${pin}`);
   const buf = await crypto.subtle.digest("SHA-256", data);
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+const nouvelIdFamille = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const pinValide = (p) => /^\d{4}$/.test(p);
 
 /* ───────────── Stockage : Firebase ou démo ───────────── */
 
@@ -78,9 +81,17 @@ async function backendFirebase() {
   const r = (p) => fb.ref(db, p);
   return {
     async meta(f) { return (await fb.get(r(`familles/${f}/meta`))).val(); },
-    async creer(f, nom) { await fb.set(r(`familles/${f}/meta`), { creeLe: Date.now(), nom: nom || null }); },
+    async creer(f, nom) { await fb.set(r(`familles/${f}/meta`), { creeLe: Date.now(), nom }); },
+    async nommer(f, nom) { await fb.set(r(`familles/${f}/meta/nom`), nom); },
+    async annuaire() { return (await fb.get(r("annuaire"))).val() || {}; },
+    async inscrire(f, nom) { await fb.set(r(`annuaire/${f}`), { nom }); },
+    async definirPin(f, m, h) { await fb.set(r(`familles/${f}/membres/${m}/pin`), h); },
     abonner(f, cb, err) { return fb.onValue(r(`familles/${f}`), (s) => cb(s.val() || {}), err); },
-    async ajouterMembre(f, m) { const k = fb.push(r(`familles/${f}/membres`)); await fb.set(k, m); return k.key; },
+    async ajouterMembre(f, m, pin) {
+      const k = fb.push(r(`familles/${f}/membres`));
+      await fb.set(k, { ...m, pin: await empreintePin(f, k.key, pin) });
+      return k.key;
+    },
     async ajouterCadeau(f, c) { await fb.set(fb.push(r(`familles/${f}/cadeaux`)), c); },
     async modifierCadeau(f, id, champs) { await fb.update(r(`familles/${f}/cadeaux/${id}`), champs); },
     async supprimerCadeau(f, id) { await fb.remove(r(`familles/${f}/cadeaux/${id}`)); },
@@ -102,6 +113,18 @@ function backendDemo() {
   return {
     async meta(f) { return lire()[f]?.meta || null; },
     async creer(f, nom) { const t = lire(); fam(t, f).meta = nettoyer({ creeLe: Date.now(), nom }); ecrire(t); },
+    async nommer(f, nom) { const t = lire(); fam(t, f).meta.nom = nom; ecrire(t); },
+    async annuaire() { return JSON.parse(localStorage.getItem(CLE + ".annuaire") || "{}"); },
+    async inscrire(f, nom) {
+      const a = JSON.parse(localStorage.getItem(CLE + ".annuaire") || "{}");
+      a[f] = { nom };
+      localStorage.setItem(CLE + ".annuaire", JSON.stringify(a));
+    },
+    async definirPin(f, m, h) {
+      const t = lire(); const x = t[f]?.membres?.[m];
+      if (!x || x.pin) throw new Error("PIN déjà défini");
+      x.pin = h; ecrire(t);
+    },
     abonner(f, cb) {
       const g = () => cb(lire()[f] || {});
       ecouteurs.add(g);
@@ -109,7 +132,11 @@ function backendDemo() {
       setTimeout(g, 0);
       return () => { ecouteurs.delete(g); window.removeEventListener("storage", g); };
     },
-    async ajouterMembre(f, m) { const t = lire(); const k = nouvelId(); (fam(t, f).membres ||= {})[k] = m; ecrire(t); return k; },
+    async ajouterMembre(f, m, pin) {
+      const k = nouvelId();
+      const h = await empreintePin(f, k, pin);
+      const t = lire(); (fam(t, f).membres ||= {})[k] = { ...m, pin: h }; ecrire(t); return k;
+    },
     async ajouterCadeau(f, c) { const t = lire(); (fam(t, f).cadeaux ||= {})[nouvelId()] = nettoyer(c); ecrire(t); },
     async modifierCadeau(f, id, champs) {
       const t = lire(); const c = t[f]?.cadeaux?.[id]; if (!c) return;
@@ -164,7 +191,8 @@ async function demarrer() {
       if (!meta) { oublierFamille(S.famille); localStorage.removeItem(LS_FAMILLE); S.famille = null; }
     } catch (e) { console.error(e); }
   }
-  if (!S.famille || location.hash === "#creer") return ecranCode();
+  if (location.hash === "#creer") return ecranCreer();
+  if (!S.famille) return ecranFamilles();
   ouvrirFamille(S.famille);
 }
 
@@ -181,13 +209,16 @@ function ouvrirFamille(f) {
   desabonner = api.abonner(
     f,
     (data) => {
-      const nom = data.meta?.nom || TITRE_DEFAUT;
+      S.metaNom = data.meta?.nom || null;
+      const nom = S.metaNom || TITRE_DEFAUT;
       if (nom !== S.nomFamille) { S.nomFamille = nom; memoriserFamille(f, nom); }
+      // Inscrit la famille dans la liste visible sur la première page (une fois par ouverture)
+      if (S.metaNom && !S.charge) api.inscrire(f, S.metaNom).catch((e) => console.warn("annuaire", e));
       S.membres = data.membres || {};
       S.cadeaux = data.cadeaux || {};
       const premier = !S.charge;
       S.charge = true;
-      const doitChoisir = !S.moi || !S.membres[S.moi];
+      const doitChoisir = !S.moi || !S.membres[S.moi]?.pin;
       if (premier || (doitChoisir && S.vue !== "qui")) router();
       else rafraichir();
     },
@@ -199,7 +230,7 @@ function ouvrirFamille(f) {
 }
 
 window.addEventListener("hashchange", () => {
-  if (location.hash === "#creer") return ecranCode();
+  if (location.hash === "#creer") return ecranCreer();
   if (S.famille && S.charge) router();
 });
 
@@ -207,7 +238,7 @@ window.addEventListener("hashchange", () => {
 
 function router() {
   const h = location.hash.slice(1);
-  if (!S.moi || !S.membres[S.moi]) S.vue = "qui";
+  if (!S.moi || !S.membres[S.moi]?.pin) S.vue = "qui";
   else if (h === "/achats" || h === "/a-offrir") S.vue = "achats";
   else S.vue = "accueil";
   rendre();
@@ -229,7 +260,7 @@ function rafraichir() {
 
 function rendreBarre() {
   document.title = `${S.nomFamille} 🎄`;
-  const moi = S.moi && S.membres[S.moi];
+  const moi = S.moi && S.membres[S.moi]?.pin;
   $top.innerHTML = `
     <a href="#/" class="logo">🎄 <span>${esc(S.nomFamille)}</span></a>
     ${moi ? `<button class="moi" data-action="changer" title="Changer de personne">${esc(avecEmoji(S.moi))} <small>changer</small></button>` : ""}
@@ -238,67 +269,95 @@ function rendreBarre() {
 
 const retour = `<a href="#/" class="retour">← Retour</a>`;
 
-/* ───────────── Écran : code familial ───────────── */
+/* ───────────── Écrans : choix de la famille, création ───────────── */
 
-function ecranCode() {
-  const creation = location.hash === "#creer";
-  const dejaUne = lireFamilles().length > 0;
+function quitterFamille() {
   desabonner?.();
   desabonner = null;
   S.charge = false;
   document.title = `${TITRE_DEFAUT} 🎄`;
   $top.innerHTML = `<span class="logo">🎄 <span>${TITRE_DEFAUT}</span></span>
-    ${DEMO ? `<div class="demo">Mode démo : n'importe quel code fonctionne.</div>` : ""}`;
+    ${DEMO ? `<div class="demo">Mode démo : les données restent sur cet appareil.</div>` : ""}`;
+}
+
+async function ecranFamilles() {
+  quitterFamille();
+  $app.innerHTML = `<p class="loading">Chargement… 🎄</p>`;
+  let liste = [];
+  let erreur = false;
+  try {
+    liste = Object.entries(await api.annuaire()).map(([f, x]) => ({ f, nom: x?.nom || TITRE_DEFAUT }));
+  } catch (e) {
+    console.error(e);
+    erreur = true;
+  }
+  // Les familles déjà ouvertes sur cet appareil apparaissent aussi (même sans nom)
+  for (const x of lireFamilles()) if (!liste.some((y) => y.f === x.f)) liste.push(x);
+  liste.sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
   $app.innerHTML = `
-    ${dejaUne ? `<button class="retour lien-btn" data-action="familles">← Mes familles</button>` : ""}
+    <div class="accueil-familles">
+      <div class="grand-emoji">🎄</div>
+      <h1>Quelle est ta famille ?</h1>
+      <p class="hint">Touche le nom de ta famille pour voir ses listes de Noël.</p>
+      <div class="familles">
+        ${liste.map((x) => `
+          <button class="famille ${x.f === S.famille ? "actuelle" : ""}" data-action="aller-famille" data-f="${esc(x.f)}">
+            🎁 <span>${esc(x.nom)}</span>${x.f === S.famille ? "<small>la dernière ouverte</small>" : ""}
+          </button>`).join("")}
+      </div>
+      ${!liste.length ? `<p class="vide">${erreur ? "Impossible de charger les familles. Vérifie ta connexion Internet puis recharge la page." : "Aucune famille pour l'instant."}</p>` : ""}
+    </div>`;
+}
+
+function ecranCreer() {
+  quitterFamille();
+  $app.innerHTML = `
     <div class="card accueil-code">
       <div class="grand-emoji">🎁</div>
-      <h1>${creation ? "Créer l'espace d'une famille" : dejaUne ? "Rejoindre une autre famille" : "Bienvenue !"}</h1>
-      <p>${creation
-        ? "Donne un nom à cette famille et choisis son code. Tous ceux qui le connaissent pourront voir et remplir les listes."
-        : "Entre le code de la famille pour accéder à ses listes de Noël."}</p>
-      <form data-form="code" data-creer="${creation ? 1 : 0}" autocomplete="off">
-        ${creation ? `<input name="nom" type="text" maxlength="60" required placeholder="Nom (ex : Liste de Noël Dupont)" aria-label="Nom de la famille">` : ""}
-        <input name="code" type="text" inputmode="text" autocapitalize="off" spellcheck="false"
-               placeholder="Code familial" required aria-label="Code familial">
-        <button class="btn btn-primaire" type="submit">${creation ? "Créer l'espace" : "Entrer"}</button>
+      <h1>Créer une famille</h1>
+      <p>Donne-lui un nom. Elle apparaîtra sur la première page de l'application.</p>
+      <form data-form="creer" autocomplete="off">
+        <input name="nom" type="text" maxlength="60" required placeholder="Ex : Liste de Noël Dupont" aria-label="Nom de la famille">
+        <button class="btn btn-primaire" type="submit">Créer la famille</button>
         <p class="message" aria-live="polite"></p>
       </form>
-    </div>`;
+    </div>
+    <p class="petit"><button class="lien-btn" data-action="familles">← Retour aux familles</button></p>`;
   $app.querySelector("input").focus();
 }
 
-async function validerCode(form) {
-  const code = form.code.value.trim();
-  const msg = form.querySelector(".message");
-  const creer = form.dataset.creer === "1";
-  const nom = form.nom?.value.trim().slice(0, 60) || null;
-  if (!code) return;
-  if (creer && code.length < 6) { msg.textContent = "Choisis un code d'au moins 6 caractères."; return; }
-  form.querySelector("button").disabled = true;
-  msg.textContent = "Vérification…";
-  try {
-    const f = await empreinte(code);
-    let meta = await api.meta(f);
-    if (meta && creer) {
-      msg.textContent = "Ce code est déjà utilisé par une famille. Choisis-en un autre.";
-      form.querySelector("button").disabled = false;
-      return;
-    }
-    if (!meta && (creer || DEMO)) { await api.creer(f, nom); meta = { nom }; }
-    if (!meta) {
-      msg.textContent = "Code incorrect. Vérifie avec la famille 🙂";
-      form.querySelector("button").disabled = false;
-      return;
-    }
-    memoriserFamille(f, meta.nom);
-    if (creer) history.replaceState(null, "", location.pathname);
-    ouvrirFamille(f);
-  } catch (e) {
-    console.error(e);
-    msg.textContent = "Impossible de se connecter. Vérifie ta connexion Internet.";
-    form.querySelector("button").disabled = false;
-  }
+/* ───────────── Code personnel (4 chiffres) ───────────── */
+
+function ouvrirPin(id) {
+  const m = S.membres[id];
+  if (!m) return;
+  const nouveau = !m.pin;
+  $dlg.innerHTML = `
+    <form data-form="pin" data-id="${esc(id)}" data-nouveau="${nouveau ? 1 : 0}" autocomplete="off" class="pin-form">
+      <div class="grand-emoji">${esc(m.emoji || "🎁")}</div>
+      <h2>${esc(m.nom)}</h2>
+      <p class="hint">${nouveau
+        ? "Choisis ton <b>code secret à 4 chiffres</b>. Il empêche les autres de se mettre à ta place. Retiens-le bien !"
+        : "Entre ton code secret à 4 chiffres."}</p>
+      <input name="pin" type="${nouveau ? "text" : "password"}" inputmode="numeric" pattern="[0-9]{4}" maxlength="4"
+        autocomplete="off" required class="pin-input" placeholder="• • • •" aria-label="Code à 4 chiffres">
+      <p class="message" aria-live="polite"></p>
+      <div class="ligne">
+        <button class="btn btn-leger" value="annuler" formnovalidate>Annuler</button>
+        <button class="btn btn-primaire" value="ok">${nouveau ? "Choisir ce code" : "Valider"}</button>
+      </div>
+    </form>`;
+  $dlg.showModal();
+  $dlg.querySelector("input").focus();
+}
+
+function devenir(id) {
+  S.moi = id;
+  localStorage.setItem(cleMoi(), id);
+  if ($dlg.open) $dlg.close();
+  location.hash = "#/";
+  router();
+  toast(`Bonjour ${prenom(id)} ! 🎄`);
 }
 
 /* ───────────── Formulaire cadeau (partagé) ───────────── */
@@ -433,7 +492,9 @@ const sauverOuverts = () => localStorage.setItem(LS_OUVERTS, JSON.stringify([...
 const VUES = {
   /* Qui es-tu ? */
   qui: {
-    haut: () => `<h1>Qui es-tu ? 👋</h1><p class="hint">Touche ton prénom.</p>`,
+    haut: () => `<h1>Qui es-tu ? 👋</h1>
+      <p class="hint">Touche ton prénom, puis entre ton code secret à 4 chiffres.
+      ${S.moi && S.membres[S.moi] && !S.membres[S.moi].pin ? "<br><b>Nouveau :</b> chacun a maintenant son code secret. Touche ton prénom pour choisir le tien." : ""}</p>`,
     corps: () => {
       const m = Object.entries(S.membres).map(([id, x]) => ({ id, ...x })).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
       if (!m.length) return `<p class="vide">Personne n'est encore inscrit. Ajoute ton prénom ci-dessous !</p>`;
@@ -450,6 +511,9 @@ const VUES = {
         <fieldset class="emojis"><legend>Choisis ton emoji</legend>
           ${EMOJIS.map((e, i) => `<label><input type="radio" name="emoji" value="${e}" ${i === 0 ? "checked" : ""}><span>${e}</span></label>`).join("")}
         </fieldset>
+        <label>Choisis ton code secret <span class="opt">(4 chiffres, à retenir)</span>
+          <input name="pin" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required class="pin-input" placeholder="• • • •">
+        </label>
         <button class="btn btn-primaire" type="submit">C'est moi !</button>
       </form>
       <p class="petit"><button class="lien-btn" data-action="familles">Changer de famille</button></p>`,
@@ -457,16 +521,23 @@ const VUES = {
 
   /* Accueil : une carte par personne */
   accueil: {
+    haut: () => S.metaNom ? "" : `
+      <form class="card nommer" data-form="nommer" autocomplete="off">
+        <h2>Donne un nom à cette famille ✏️</h2>
+        <p class="hint">Il s'affichera en haut de l'écran et sur la première page, où chacun choisit sa famille.</p>
+        <input name="nom" maxlength="60" required placeholder="Ex : Liste de Noël Dupont">
+        <button class="btn btn-primaire" type="submit">Enregistrer le nom</button>
+      </form>`,
     corps: () => {
       const autres = autresMembres();
       return `
         ${carteMoi()}
         ${autres.length
           ? autres.map(carteAutre).join("")
-          : `<p class="vide">Personne d'autre pour l'instant… Envoie le lien et le code à la famille !</p>`}
+          : `<p class="vide">Personne d'autre pour l'instant… Envoie le lien à la famille !</p>`}
         <p class="centre actions-bas">
           <button class="btn btn-leger btn-petit" data-action="partager">📤 Partager le lien</button>
-          <button class="btn btn-leger btn-petit" data-action="familles">👨‍👩‍👧 ${lireFamilles().length > 1 ? "Changer de famille" : "Autre famille"}</button>
+          <button class="btn btn-leger btn-petit" data-action="familles">👨‍👩‍👧 Changer de famille</button>
         </p>
         ${barreAchats()}`;
     },
@@ -597,10 +668,7 @@ document.addEventListener("click", async (e) => {
   try {
     switch (b.dataset.action) {
       case "choisir":
-        S.moi = id;
-        localStorage.setItem(cleMoi(), id);
-        location.hash = "#/";
-        router();
+        ouvrirPin(id);
         break;
       case "changer":
         S.moi = null;
@@ -608,20 +676,14 @@ document.addEventListener("click", async (e) => {
         router();
         break;
       case "familles":
-        ouvrirFamilles();
-        break;
-      case "aller-famille":
-        $dlg.close();
-        location.hash = "#/";
-        ouvrirFamille(b.dataset.f);
-        break;
-      case "rejoindre":
         if ($dlg.open) $dlg.close();
         history.replaceState(null, "", location.pathname);
-        ecranCode();
+        ecranFamilles();
         break;
-      case "fermer":
-        $dlg.close();
+      case "aller-famille":
+        history.replaceState(null, "", location.pathname);
+        memoriserFamille(b.dataset.f, b.querySelector("span")?.textContent);
+        ouvrirFamille(b.dataset.f);
         break;
       case "ajouter-lien": {
         const liste = b.closest("form").querySelector(".liens-liste");
@@ -680,12 +742,12 @@ document.addEventListener("click", async (e) => {
         break;
       case "partager": {
         const url = location.origin + location.pathname;
-        const texte = `${S.nomFamille} 🎄 : voici nos listes de Noël (demande-moi le code familial)`;
+        const texte = `${S.nomFamille} 🎄 : voici nos listes de Noël !`;
         if (navigator.share) {
           try { await navigator.share({ title: "Listes de Noël", text: texte, url }); } catch {}
         } else {
           await navigator.clipboard.writeText(url);
-          toast("Lien copié ! N'oublie pas de donner le code.");
+          toast("Lien copié !");
         }
         break;
       }
@@ -712,20 +774,74 @@ document.addEventListener("submit", async (e) => {
   e.preventDefault();
   const type = form.dataset.form;
   try {
-    if (type === "code") return validerCode(form);
+    if (type === "creer") {
+      const nom = form.nom.value.trim().slice(0, 60);
+      if (!nom) return;
+      form.querySelector("button").disabled = true;
+      const f = nouvelIdFamille();
+      await api.creer(f, nom);
+      await api.inscrire(f, nom);
+      memoriserFamille(f, nom);
+      history.replaceState(null, "", location.pathname);
+      ouvrirFamille(f);
+      return;
+    }
+
+    if (type === "nommer") {
+      const nom = form.nom.value.trim().slice(0, 60);
+      if (!nom) return;
+      form.querySelector("button").disabled = true;
+      await api.nommer(S.famille, nom);
+      await api.inscrire(S.famille, nom).catch((e) => console.warn("annuaire", e));
+      S.metaNom = nom;
+      S.nomFamille = nom;
+      memoriserFamille(S.famille, nom);
+      rendre();
+      toast("Nom enregistré ✨");
+      return;
+    }
+
+    if (type === "pin") {
+      if (e.submitter?.value === "annuler") return $dlg.close();
+      const id = form.dataset.id;
+      const pin = form.pin.value.trim();
+      const msg = form.querySelector(".message");
+      if (!pinValide(pin)) { msg.textContent = "Le code doit faire exactement 4 chiffres."; return; }
+      const h = await empreintePin(S.famille, id, pin);
+      if (form.dataset.nouveau === "1") {
+        try {
+          await api.definirPin(S.famille, id, h);
+        } catch (err) {
+          console.error(err);
+          msg.textContent = "Impossible d'enregistrer ce code (quelqu'un l'a peut-être déjà choisi pour ce prénom).";
+          return;
+        }
+        S.membres[id] = { ...S.membres[id], pin: h };
+        return devenir(id);
+      }
+      if (h !== S.membres[id]?.pin) {
+        msg.textContent = "Ce n'est pas le bon code. Réessaie !";
+        form.pin.value = "";
+        form.pin.focus();
+        return;
+      }
+      return devenir(id);
+    }
 
     if (type === "membre") {
       const nom = form.nom.value.trim().slice(0, 30);
+      const pin = form.pin.value.trim();
       if (!nom) return;
+      if (!pinValide(pin)) return toast("Le code doit faire exactement 4 chiffres.");
       const existant = Object.entries(S.membres).find(([, m]) => m.nom.toLowerCase() === nom.toLowerCase());
-      let id = existant?.[0];
-      if (existant && !confirm(`${nom} existe déjà. C'est bien toi ?`)) return;
-      if (!id) id = await api.ajouterMembre(S.famille, { nom, emoji: form.emoji.value || "🎁", cree: Date.now() });
-      S.moi = id;
-      localStorage.setItem(cleMoi(), id);
-      location.hash = "#/";
-      router();
-      return;
+      if (existant) {
+        toast(`${nom} existe déjà : touche ce prénom dans la liste.`);
+        return;
+      }
+      form.querySelector("button[type=submit]").disabled = true;
+      const id = await api.ajouterMembre(S.famille, { nom, emoji: form.emoji.value || "🎁", cree: Date.now() }, pin);
+      S.membres[id] ||= { nom, pin: "…" };
+      return devenir(id);
     }
 
     if (type === "rapide") {
@@ -760,21 +876,6 @@ document.addEventListener("submit", async (e) => {
     toast("Ça n'a pas marché… vérifie ta connexion.");
   }
 });
-
-function ouvrirFamilles() {
-  const l = lireFamilles();
-  $dlg.innerHTML = `
-    <div class="familles">
-      <h2>Mes familles 👨‍👩‍👧</h2>
-      ${l.map((x) => `
-        <button class="famille ${x.f === S.famille && S.charge ? "actuelle" : ""}" data-action="aller-famille" data-f="${esc(x.f)}">
-          🎄 <span>${esc(x.nom)}</span>${x.f === S.famille && S.charge ? "<small>ouverte</small>" : ""}
-        </button>`).join("")}
-      <button class="btn btn-leger" data-action="rejoindre">＋ Rejoindre une autre famille (avec son code)</button>
-      <div class="ligne"><button class="btn btn-leger" data-action="fermer">Fermer</button></div>
-    </div>`;
-  $dlg.showModal();
-}
 
 function ouvrirModification(id) {
   const c = S.cadeaux[id];

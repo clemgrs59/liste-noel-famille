@@ -2,16 +2,31 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "annuaire": {
+      ".read": true,
+      "$famille": {
+        ".write": "root.child('familles').child($famille).child('meta').child('nom').exists() && newData.child('nom').val() == root.child('familles').child($famille).child('meta').child('nom').val()",
+        ".validate": "newData.hasChildren(['nom'])"
+      }
+    },
     "familles": {
       "$famille": {
         ".read": "$famille.length == 64",
         "meta": {
-          ".write": "!data.exists() && $famille.length == 64"
+          ".write": "!data.exists() && $famille.length == 64",
+          "nom": {
+            ".write": "!data.exists() && root.child('familles').child($famille).child('meta').exists()",
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60"
+          }
         },
         "membres": {
-          ".write": "root.child('familles').child($famille).child('meta').exists()",
           "$membre": {
-            ".validate": "newData.hasChildren(['nom']) && newData.child('nom').isString() && newData.child('nom').val().length <= 40"
+            ".write": "!data.exists() && root.child('familles').child($famille).child('meta').exists()",
+            ".validate": "newData.hasChildren(['nom']) && newData.child('nom').isString() && newData.child('nom').val().length <= 40",
+            "pin": {
+              ".write": "!data.exists() && root.child('familles').child($famille).child('meta').exists()",
+              ".validate": "newData.isString() && newData.val().length == 64"
+            }
           }
         },
         "cadeaux": {
