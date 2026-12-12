@@ -68,6 +68,12 @@ async function empreintePin(f, membre, pin) {
   const buf = await crypto.subtle.digest("SHA-256", data);
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+// Les premières familles étaient retrouvées grâce à un code familial (empreinte du code = identifiant)
+async function empreinteCodeFamille(code) {
+  const data = new TextEncoder().encode("liste-noel-famille|" + code.trim().toLowerCase());
+  const buf = await crypto.subtle.digest("SHA-256", data);
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 const nouvelIdFamille = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const pinValide = (p) => /^\d{4}$/.test(p);
 
@@ -305,6 +311,7 @@ async function ecranFamilles() {
             🎁 <span>${esc(x.nom)}</span>${x.f === S.famille ? "<small>la dernière ouverte</small>" : ""}
           </button>`).join("")}
       </div>
+      <p class="petit"><button class="lien-btn" data-action="ancien-code">Ta famille n'apparaît pas ? Entre son ancien code familial</button></p>
       ${!liste.length ? `<p class="vide">${erreur ? "Impossible de charger les familles. Vérifie ta connexion Internet puis recharge la page." : "Aucune famille pour l'instant."}</p>` : ""}
     </div>`;
 }
@@ -680,6 +687,21 @@ document.addEventListener("click", async (e) => {
         history.replaceState(null, "", location.pathname);
         ecranFamilles();
         break;
+      case "ancien-code":
+        $dlg.innerHTML = `
+          <form data-form="ancien-code" autocomplete="off" class="pin-form">
+            <h2>Retrouver ma famille 🔎</h2>
+            <p class="hint">Entre le code familial utilisé au début. Tu n'en auras besoin qu'une seule fois.</p>
+            <input name="code" type="text" autocapitalize="off" spellcheck="false" required placeholder="Code familial" aria-label="Code familial">
+            <p class="message" aria-live="polite"></p>
+            <div class="ligne">
+              <button class="btn btn-leger" value="annuler" formnovalidate>Annuler</button>
+              <button class="btn btn-primaire" value="ok">Retrouver</button>
+            </div>
+          </form>`;
+        $dlg.showModal();
+        $dlg.querySelector("input").focus();
+        break;
       case "aller-famille":
         history.replaceState(null, "", location.pathname);
         memoriserFamille(b.dataset.f, b.querySelector("span")?.textContent);
@@ -783,6 +805,18 @@ document.addEventListener("submit", async (e) => {
       await api.inscrire(f, nom);
       memoriserFamille(f, nom);
       history.replaceState(null, "", location.pathname);
+      ouvrirFamille(f);
+      return;
+    }
+
+    if (type === "ancien-code") {
+      if (e.submitter?.value === "annuler") return $dlg.close();
+      const msg = form.querySelector(".message");
+      const f = await empreinteCodeFamille(form.code.value);
+      const meta = await api.meta(f);
+      if (!meta) { msg.textContent = "Aucune famille avec ce code. Vérifie l'orthographe."; return; }
+      $dlg.close();
+      memoriserFamille(f, meta.nom);
       ouvrirFamille(f);
       return;
     }
