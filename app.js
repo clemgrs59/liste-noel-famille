@@ -87,6 +87,7 @@ async function backendFirebase() {
   const r = (p) => fb.ref(db, p);
   return {
     async meta(f) { return (await fb.get(r(`familles/${f}/meta`))).val(); },
+    async lireFamille(f) { return (await fb.get(r(`familles/${f}`))).val() || {}; },
     async creer(f, nom) { await fb.set(r(`familles/${f}/meta`), { creeLe: Date.now(), nom }); },
     async nommer(f, nom) { await fb.set(r(`familles/${f}/meta/nom`), nom); },
     async annuaire() { return (await fb.get(r("annuaire"))).val() || {}; },
@@ -118,6 +119,7 @@ function backendDemo() {
   const nettoyer = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));
   return {
     async meta(f) { return lire()[f]?.meta || null; },
+    async lireFamille(f) { return lire()[f] || {}; },
     async creer(f, nom) { const t = lire(); fam(t, f).meta = nettoyer({ creeLe: Date.now(), nom }); ecrire(t); },
     async nommer(f, nom) { const t = lire(); fam(t, f).meta.nom = nom; ecrire(t); },
     async annuaire() { return JSON.parse(localStorage.getItem(CLE + ".annuaire") || "{}"); },
@@ -598,6 +600,7 @@ function carteMoi() {
             <button class="mini" data-action="supprimer" data-id="${esc(c.id)}" aria-label="Supprimer">🗑️</button>
           </div>`).join("")}
         <p class="note-surprise">🤫 Tu ne verras jamais qui t'offre quoi.</p>
+        ${lireFamilles().length > 1 ? `<button class="lien-btn secret-btn" data-action="copier-liste">📋 Copier mes idées dans une autre famille</button>` : ""}
       </div>` : ""}
     </section>`;
 }
@@ -687,6 +690,54 @@ document.addEventListener("click", async (e) => {
         history.replaceState(null, "", location.pathname);
         ecranFamilles();
         break;
+      case "copier-liste": {
+        const cibles = lireFamilles().filter((x) => x.f !== S.famille);
+        $dlg.innerHTML = `
+          <div class="familles">
+            <h2>Copier mes idées 📋</h2>
+            <p class="hint">Tes ${pluriel(maListe().length, "idée", "idées")} (avec leurs liens et précisions) seront ajoutées à ta liste dans la famille choisie. Les idées déjà présentes ne sont pas recopiées.</p>
+            ${cibles.map((x) => `
+              <button class="famille" data-action="copier-vers" data-f="${esc(x.f)}">🎁 <span>${esc(x.nom)}</span></button>`).join("")}
+            <div class="ligne"><button class="btn btn-leger" data-action="fermer-dlg">Annuler</button></div>
+          </div>`;
+        $dlg.showModal();
+        break;
+      }
+      case "fermer-dlg":
+        $dlg.close();
+        break;
+      case "copier-vers": {
+        const f = b.dataset.f;
+        const nomCible = b.querySelector("span")?.textContent || "l'autre famille";
+        const moiCible = localStorage.getItem(cleMoi(f));
+        const data = await api.lireFamille(f);
+        if (!moiCible || !data.membres?.[moiCible]?.pin) {
+          $dlg.close();
+          toast(`Ouvre d'abord « ${nomCible} » et choisis ton prénom, puis recommence.`);
+          return;
+        }
+        const deja = new Set(
+          Object.values(data.cadeaux || {})
+            .filter((c) => c.pour === moiCible && !c.supprime)
+            .map((c) => c.titre.trim().toLowerCase())
+        );
+        const aCopier = maListe().filter((c) => !deja.has(c.titre.trim().toLowerCase()));
+        b.disabled = true;
+        const maintenant = Date.now();
+        await Promise.all(aCopier.map((c, i) => api.ajouterCadeau(f, {
+          titre: c.titre,
+          liens: liensDe(c).length ? liensDe(c) : null,
+          note: c.note || null,
+          pour: moiCible,
+          ajoutePar: moiCible,
+          cree: maintenant + i,
+        })));
+        $dlg.close();
+        toast(aCopier.length
+          ? `${pluriel(aCopier.length, "idée copiée", "idées copiées")} dans « ${nomCible} » ✨`
+          : `Toutes tes idées sont déjà dans « ${nomCible} » 🙂`);
+        break;
+      }
       case "ancien-code":
         $dlg.innerHTML = `
           <form data-form="ancien-code" autocomplete="off" class="pin-form">
